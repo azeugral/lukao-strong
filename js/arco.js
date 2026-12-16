@@ -1,7 +1,8 @@
-/* Hero Lukão Strong: o freehand dentro do arco do altar dos banners dele.
-   Cada peça começa na pele limpa, o rascunho aparece em caneta violeta e vermelha (os contornos da própria tattoo,
-   traçados de cima para baixo), depois o preto e cinza entra por camadas, do mais escuro ao mais claro, e a caneta some.
-   Troca de peça: a pele da próxima se dissolve por cima.
+/* Hero Lukão Strong: o arco do altar dos banners dele cheio de tinta.
+   Entrada: o arco começa tomado de tinta preta, que drena para baixo e revela a peça real.
+   Cada peça fica parada, grande e nítida, com aproximação lenta e uma luz de estúdio passando pela pele.
+   Troca: a tinta desce do topo do arco com escorridos, cobre a peça e drena revelando a próxima.
+   A borda molhada da tinta pega um reflexo vermelho (o vermelho da marca).
    Celular: MP4 gravado deste mesmo shader (?rec=1); se o play() for recusado, cai no shader. */
 (function () {
   var d = document, arco = d.getElementById('arco'), cv = d.getElementById('aGl'), vid = d.getElementById('aVideo');
@@ -10,7 +11,7 @@
     ['h1', 'Fechamento de pescoço e ombro em lettering'], ['h2', 'Lettering na canela'],
     ['h3', 'Tudo posso naquele que me fortalece, na perna'], ['h4', 'Chicana com cartas no braço']
   ];
-  var SEGURA = 4.7, TROCA = .55, PASSO = SEGURA + TROCA;
+  var R = 1.05, HOLD = 4.4, C = .85, P = HOLD + C + R;
   var REC = /[?&]rec=1/.test(location.search);
   var quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var cel = matchMedia('(max-width:760px)').matches && !REC;
@@ -22,7 +23,7 @@
 
   if (cel && vid) {
     vid.hidden = false; cv.hidden = true;
-    vid.src = 'img/hero/arco.mp4';
+    vid.src = 'img/hero/arco.mp4?v=2';
     var p = vid.play();
     if (p && p.catch) p.catch(function () { vid.hidden = true; cv.hidden = false; inicia(); });
     return;
@@ -35,31 +36,38 @@
     var VS = 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
     var FS = [
       'precision highp float;varying vec2 v;',
-      'uniform sampler2D uP,uF,uD,uN;uniform float uT,uX,uS;uniform vec2 uR;',
+      'uniform sampler2D uA;uniform float uLo,uHi,uZ,uT,uS;uniform vec2 uR;',
       'float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}',
-      'float fbm(vec2 p){float s=0.,a=.5;for(int k=0;k<4;k++){s+=a*n(p);p*=2.03;a*=.5;}return s;}',
+      'float fbm(vec2 p){float s=0.,a=.5;for(int k=0;k<5;k++){s+=a*n(p);p*=2.03;a*=.5;}return s;}',
+      /* escorridos: gotas mais longas em colunas aleatórias, com cabeça arredondada */
+      'float drip(float x){float c=floor(x*22.+uS*7.),f=fract(x*22.+uS*7.);float l=pow(h(vec2(c,uS)),5.)*.2;float w=1.-pow(abs(f-.5)*2.,2.2);return l*max(w,0.);}',
       'void main(){',
-      ' vec2 uv=v;',
-      ' vec3 pele=texture2D(uP,uv).rgb,foto=texture2D(uF,uv).rgb;vec4 dd=texture2D(uD,uv);',
-      ' float ln=dd.r,ink=dd.g;',
-      /* rascunho de caneta: varredura de cima para baixo com a mão tremendo */
-      ' float sw=uv.y*.84+fbm(uv*vec2(3.,5.)+uS)*.16;',
-      ' float pr=clamp(uT/1.1,0.,1.)*1.12;',
-      ' float marc=ln*(1.-smoothstep(pr-.035,pr,sw));',
-      ' float m=smoothstep(.38,.62,fbm(uv*vec2(1.6,2.4)+uS*3.1));',
-      ' vec3 mc=mix(vec3(.43,.24,.86),vec3(.88,.24,.15),m);',
-      /* tinta: camadas do mais escuro ao mais claro */
-      ' float ip=clamp((uT-.8)/1.7,0.,1.);ip=ip*ip*(3.-2.*ip);',
-      ' float th=1.02-ip*1.14;',
-      ' float ia=smoothstep(th,th+.1,ink+(fbm(uv*9.+uS)-.5)*.12);',
-      ' vec3 c=mix(pele,foto,ia);',
-      ' float mf=1.-smoothstep(2.,2.7,uT);',
-      ' c=mix(c,mc,clamp(marc*.9*(1.-ia*.75)*mf,0.,1.));',
-      /* troca: a pele da próxima peça se dissolve por cima */
-      ' float k=fbm(uv*3.5+uS+4.)*.7+uv.y*.3;',
-      ' c=mix(c,texture2D(uN,uv).rgb,smoothstep(k-.08,k,uX*1.12));',
-      ' c*=1.-h(floor(uv*uR))*.03;',
+      ' vec2 uv=v;float aa=1.6/uR.y;',
+      /* aproximação lenta da foto */
+      ' float z=1.-.045*uZ;vec2 q=(uv-vec2(.5,.42))*z+vec2(.5,.42);',
+      ' vec3 c=texture2D(uA,q).rgb;',
+      /* luz de estúdio passando na diagonal durante a pausa */
+      ' float lz=smoothstep(.0,1.,uZ);float bd=(uv.x*.7+uv.y*.3)-(-.35+lz*1.6);',
+      ' c*=1.+.07*exp(-bd*bd*40.);',
+      ' c=pow(c,vec3(1.04))*1.02;',
+      /* bordas da tinta: frente que desce (uHi) com escorridos; topo que drena (uLo) ondulado */
+      ' float wob=fbm(vec2(uv.x*5.,uT*.35+uS))*.05;',
+      ' float eH=uHi+wob+drip(uv.x)*smoothstep(-.2,.35,uHi);',
+      ' float eL=uLo+(fbm(vec2(uv.x*2.4+uS,uT*.25))-.5)*.07;',
+      ' float mH=1.-smoothstep(eH-aa,eH+aa,uv.y);',
+      ' float mL=smoothstep(eL-aa,eL+aa,uv.y);',
+      ' float ink=mH*mL;',
+      ' vec3 tinta=vec3(.028,.024,.024)+fbm(uv*vec2(3.,9.)+uS)*.018;',
+      /* reflexo molhado: vermelho fino colado na borda e um brilho claro bem estreito */
+      ' float dH=abs(uv.y-eH),dL=abs(uv.y-eL);float dd=min(dH+(1.-mL)*9.,dL+(1.-mH)*9.);',
+      ' float rim=exp(-dd*uR.y*.22)*ink;',
+      ' tinta+=vec3(.6,.06,.08)*rim*.6+vec3(.95,.9,.85)*exp(-dd*uR.y*.8)*ink*.14;',
+      /* sombra suave que a tinta joga na pele logo abaixo da frente */
+      ' float sh=(1.-ink)*exp(-max(uv.y-eH,0.)*38.)*step(eH,uv.y)*step(eL,eH);',
+      ' c*=1.-sh*.35;',
+      ' c=mix(c,tinta,ink);',
+      ' c*=1.-h(floor(uv*uR)+fract(uT))*.022;',
       ' gl_FragColor=vec4(c,1.);}'
     ].join('\n');
     function sh(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(o); return o; }
@@ -70,8 +78,8 @@
     var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     var lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
-    var U = {}; ['uP', 'uF', 'uD', 'uN', 'uT', 'uX', 'uS', 'uR'].forEach(function (k) { U[k] = gl.getUniformLocation(pr, k); });
-    gl.uniform1i(U.uP, 0); gl.uniform1i(U.uF, 1); gl.uniform1i(U.uD, 2); gl.uniform1i(U.uN, 3);
+    var U = {}; ['uA', 'uLo', 'uHi', 'uZ', 'uT', 'uS', 'uR'].forEach(function (k) { U[k] = gl.getUniformLocation(pr, k); });
+    gl.uniform1i(U.uA, 0);
 
     function tex(fonte) {
       var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -83,14 +91,7 @@
       return new Promise(function (ok, erro) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = erro; im.src = src; });
     }
     var cache = [];
-    function peca(i) {
-      if (!cache[i]) {
-        var n = 'img/hero/' + PECAS[i][0];
-        cache[i] = Promise.all([carrega(n + '-p.webp'), carrega(n + '.webp'), carrega(n + '-d.webp')])
-          .then(function (r) { return { p: tex(r[0]), f: tex(r[1]), d: tex(r[2]) }; });
-      }
-      return cache[i];
-    }
+    function peca(i) { if (!cache[i]) cache[i] = carrega('img/hero/' + PECAS[i][0] + '.webp?v=2').then(tex); return cache[i]; }
     var W = 0, H = 0;
     function mede() {
       var dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
@@ -98,52 +99,47 @@
       W = cv.width = w; H = cv.height = h; gl.viewport(0, 0, W, H); gl.uniform2f(U.uR, W, H);
       return true;
     }
-    function desenha(A, B, t, x, i) {
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.p);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, A.f);
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, A.d);
-      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, (B || A).p);
-      gl.uniform1f(U.uT, t); gl.uniform1f(U.uX, x); gl.uniform1f(U.uS, i * 1.37);
+    function eIn(x) { return x * x * x; }
+    function eInOut(x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+    function eOut(x) { return 1 - Math.pow(1 - x, 3); }
+    /* estado do ciclo num instante t (determinístico: serve ao vivo e para gravar) */
+    function estado(t) {
+      if (t < R) return { k: 0, lo: -.35 + eInOut(t / R) * 1.75, hi: 9, z: t / (R + HOLD + C), s: 0 };
+      var k = Math.floor((t - R) / P), l = t - R - k * P, z = (l + R) / (R + HOLD + C);
+      if (l < HOLD) return { k: k, lo: 9, hi: 9, z: z, s: k };
+      if (l < HOLD + C) return { k: k, lo: -9, hi: -.35 + eIn((l - HOLD) / C) * 1.75, z: z, s: k + .5 };
+      return { k: k + 1, lo: -.35 + eOut((l - HOLD - C) / R) * 1.75, hi: 9, z: (l - HOLD - C) / (R + HOLD + C), s: k + .5 };
+    }
+    function desenha(T, e, t) {
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T);
+      gl.uniform1f(U.uLo, e.lo); gl.uniform1f(U.uHi, e.hi); gl.uniform1f(U.uZ, Math.min(e.z, 1));
+      gl.uniform1f(U.uT, t); gl.uniform1f(U.uS, (e.s % 8) * 1.37 + .2);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    function ease(x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
 
-    peca(0).then(function (A) {
+    peca(0).then(function () {
       mede();
       if (REC) {
         Promise.all(PECAS.map(function (_, i) { return peca(i); })).then(function (ts) {
-          window.__quadro = function (t) {
-            mede();
-            var k = Math.floor(t / PASSO) % PECAS.length, l = t - Math.floor(t / PASSO) * PASSO;
-            desenha(ts[k], ts[(k + 1) % PECAS.length], Math.min(l, SEGURA), l < SEGURA ? 0 : ease(Math.min((l - SEGURA) / TROCA, 1)), k);
-          };
+          window.__P = P; window.__R = R;
+          window.__quadro = function (t) { mede(); var e = estado(t); desenha(ts[e.k % PECAS.length], e, t); };
           window.__pronto = true;
         });
         return;
       }
-      peca(1);
-      var atual = 0, cur = A, prox = null, t0 = performance.now(), naTela = true, raf = 0, esperando = false;
+      for (var i = 1; i < PECAS.length; i++) peca(i);
+      var t0 = performance.now(), pausa = 0, naTela = true, raf = 0, ult = -1, tx = [];
+      PECAS.forEach(function (_, i) { peca(i).then(function (T) { tx[i] = T; }); });
       function quadro(agora) {
         raf = 0;
-        if (d.hidden || !naTela) return;
+        if (d.hidden || !naTela) { pausa = agora; return; }
         mede();
-        var l = (agora - t0) / 1000;
-        if (l < SEGURA) desenha(cur, null, l, 0, atual);
-        else if (!prox) {
-          desenha(cur, null, SEGURA, 0, atual);
-          if (!esperando) {
-            esperando = true;
-            var n = (atual + 1) % PECAS.length;
-            peca(n).then(function (B) { prox = B; esperando = false; t0 = performance.now() - SEGURA * 1000; peca((n + 1) % PECAS.length); });
-          }
-        } else {
-          var x = Math.min((l - SEGURA) / TROCA, 1);
-          desenha(cur, prox, SEGURA, ease(x), atual);
-          if (x >= 1) { atual = (atual + 1) % PECAS.length; cur = prox; prox = null; legenda(atual); t0 = agora; }
-        }
+        var t = (agora - t0) / 1000, e = estado(t), i = e.k % PECAS.length;
+        if (!tx[i]) { t0 += 16; e = estado((agora - t0) / 1000); i = e.k % PECAS.length; }
+        if (tx[i]) { desenha(tx[i], e, t); if (i !== ult && e.lo > .9) { ult = i; legenda(i); } }
         pede();
       }
-      function pede() { if (!raf) raf = requestAnimationFrame(quadro); }
+      function pede() { if (!raf) raf = requestAnimationFrame(function (a) { if (pausa) { t0 += a - pausa; pausa = 0; } quadro(a); }); }
       pede();
       new IntersectionObserver(function (es) { naTela = es[0].isIntersecting; if (naTela) pede(); }).observe(arco);
       d.addEventListener('visibilitychange', function () { if (!d.hidden) pede(); });
